@@ -11,6 +11,8 @@ jobs:
   build-and-push:
     if: github.event.pull_request.merged == true
     runs-on: ubuntu-latest
+    outputs:
+      sha_short: ${{ steps.vars.outputs.sha_short }}
 
     steps:
       - name: Checkout code
@@ -52,3 +54,25 @@ jobs:
           tags: |
             ${{ secrets.DOCKERHUB_USERNAME }}/nginx:latest
             ${{ secrets.DOCKERHUB_USERNAME }}/nginx:${{ steps.vars.outputs.sha_short }}
+
+  deploy:
+    needs: build-and-push
+    runs-on: self-hosted
+
+    steps:
+      - name: Download compose file
+        run: |
+          mkdir -p ~/app/deploy
+          cd ~/app/deploy
+          curl -fsSL -o docker-compose.yml https://raw.githubusercontent.com/${{ github.repository }}/${{ github.event.pull_request.base.ref }}/ci_docker-compose.yml
+
+      - name: Replace username and SHA placeholders
+        run: |
+          cd ~/app/deploy
+          sed -i "s/YOUR_DOCKERHUB_USERNAME/${{ secrets.DOCKERHUB_USERNAME }}/g; s/YOUR_SHA/${{ needs.build-and-push.outputs.sha_short }}/g" docker-compose.yml
+
+      - name: Pull new images and restart containers
+        run: |
+          cd ~/app/deploy
+          docker compose pull
+          docker compose up -d
